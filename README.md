@@ -100,11 +100,11 @@ sudo chown -R 65532:65532 secrets
 The container runs as user 65532, so the keys are given to it and no
 other local user can read them; changing one later takes `sudo`. It
 reads `secrets/` read-only, so it cannot write a key of its own; the
-admin key must be 32 or more characters. Start a release
-from [Releases](https://github.com/stefanprodan/1ctx-markets/releases):
+admin key must be 32 or more characters. Start the newest release in
+your clone; after a `git pull`, the same command upgrades it:
 
 ```sh
-MARKETS_VERSION=v0.0.1 docker compose up -d
+MARKETS_VERSION=$(git describe --tags --abbrev=0) docker compose up -d
 ```
 
 Or build the image from the checkout:
