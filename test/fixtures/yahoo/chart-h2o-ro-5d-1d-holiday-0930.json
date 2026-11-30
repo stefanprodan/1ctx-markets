@@ -1,0 +1,142 @@
+{
+  "recordedAt": "2026-11-30T09:30:03.327Z",
+  "request": {
+    "method": "GET",
+    "url": "https://query1.finance.yahoo.com/v8/finance/chart/H2O.RO?range=5d&interval=1d"
+  },
+  "status": 200,
+  "headers": {
+    "age": "1",
+    "cache-control": "public, max-age=10, stale-while-revalidate=20",
+    "content-type": "application/json;charset=utf-8"
+  },
+  "body": {
+    "chart": {
+      "result": [
+        {
+          "meta": {
+            "currency": "RON",
+            "symbol": "H2O.RO",
+            "exchangeName": "BVB",
+            "fullExchangeName": "BVB",
+            "instrumentType": "EQUITY",
+            "firstTradeDate": 1690268400,
+            "regularMarketTime": 1795794620,
+            "hasPrePostMarketData": false,
+            "gmtoffset": 7200,
+            "timezone": "EET",
+            "exchangeTimezoneName": "Europe/Bucharest",
+            "regularMarketPrice": 184,
+            "regularMarketChangePercent": -0.969,
+            "fulldayPrice": 184,
+            "fulldayChange": -1.8,
+            "fulldayChangePercent": -0.969,
+            "fiftyTwoWeekHigh": 221,
+            "fiftyTwoWeekLow": 121.6,
+            "regularMarketDayHigh": 187.6,
+            "regularMarketDayLow": 184,
+            "regularMarketVolume": 16732,
+            "longName": "S.P.E.E.H. Hidroelectrica S.A.",
+            "shortName": "S.P.E.E.H. Hidroelectrica SA",
+            "chartPreviousClose": 186.8,
+            "priceHint": 2,
+            "currentTradingPeriod": {
+              "pre": {
+                "timezone": "EET",
+                "end": 1795766400,
+                "start": 1795766400,
+                "gmtoffset": 7200
+              },
+              "regular": {
+                "timezone": "EET",
+                "end": 1795795200,
+                "start": 1795766400,
+                "gmtoffset": 7200
+              },
+              "post": {
+                "timezone": "EET",
+                "end": 1795795200,
+                "start": 1795795200,
+                "gmtoffset": 7200
+              }
+            },
+            "dataGranularity": "1d",
+            "range": "5d",
+            "validRanges": [
+              "1d",
+              "5d",
+              "1mo",
+              "3mo",
+              "6mo",
+              "1y",
+              "2y",
+              "5y",
+              "ytd",
+              "max"
+            ]
+          },
+          "timestamp": [
+            1795420800,
+            1795507200,
+            1795593600,
+            1795680000,
+            1795766400
+          ],
+          "indicators": {
+            "quote": [
+              {
+                "open": [
+                  185.60000610351562,
+                  186.8000030517578,
+                  187.60000610351562,
+                  185.8000030517578,
+                  186
+                ],
+                "close": [
+                  186.8000030517578,
+                  187.60000610351562,
+                  185.8000030517578,
+                  185.8000030517578,
+                  184
+                ],
+                "volume": [
+                  11593,
+                  8627,
+                  265221,
+                  4858,
+                  16732
+                ],
+                "high": [
+                  187,
+                  187.60000610351562,
+                  187.60000610351562,
+                  186.60000610351562,
+                  187.60000610351562
+                ],
+                "low": [
+                  185.39999389648438,
+                  185.39999389648438,
+                  185.60000610351562,
+                  184.8000030517578,
+                  184
+                ]
+              }
+            ],
+            "adjclose": [
+              {
+                "adjclose": [
+                  186.8000030517578,
+                  187.60000610351562,
+                  185.8000030517578,
+                  185.8000030517578,
+                  184
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "error": null
+    }
+  }
+}
