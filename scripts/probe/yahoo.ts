@@ -271,6 +271,20 @@ const CASES: Case[] = [
       includePrePost: true,
     }),
   },
+  // recorded dated across the US overnight session: a Nasdaq and a NYSE share
+  ...["AAPL", "KO"].map((symbol) => ({
+    name: `chart-${symbol.toLowerCase()}-2d-1m-prepost`,
+    url: chart(Q1, symbol, {
+      range: "2d",
+      interval: "1m",
+      includePrePost: true,
+    }),
+  })),
+  {
+    name: "quote-v7-overnight",
+    url: `${Q1}/v7/finance/quote?symbols=AAPL,KO,HOOD&overnightPrice=true`,
+    session: true,
+  },
   {
     name: "spark-v7-extended",
     url: `${Q1}/v7/finance/spark?symbols=HOOD,VWCE.DE,BTC-USD,TLV.RO&range=1d&interval=5m`,
