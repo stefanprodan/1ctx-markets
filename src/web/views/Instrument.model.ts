@@ -7,6 +7,7 @@ import type { Detail, Fetched, Listed, Part, Section } from "../data/store.ts";
 import {
   ago,
   change,
+  extendedWord,
   plain,
   price,
   priceParts,
@@ -121,7 +122,7 @@ export function afterHours(d: Detail): {
     change_percent: x.change_percent,
   };
   const at = CLOCK.format(new Date(x.time));
-  const word = x.session === "pre" ? "Pre-market" : "After hours";
+  const word = extendedWord(x.session);
   return {
     word,
     at,

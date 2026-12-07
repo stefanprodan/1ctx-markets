@@ -1162,7 +1162,9 @@ Portfolios page is the reference for each part.
   empty to take it off (`PATCH /api/v1/instruments/{id}`); a fund the
   owner prices gets no item. The head names the ISIN once set. A Xetra
   listing's Tradegate price shows beside the close as After hours or
-  Pre-market, never while Xetra trades. Refetch asks every part `choices()` lists
+  Pre-market, never while Xetra trades; a US share's extended price
+  shows there and on Home as Pre-market, After hours or Overnight
+  (`extendedWord()`). Refetch asks every part `choices()` lists
   (`POST /api/v1/instruments/{id}/refetch`); a failure names the part
   in plain words, and a 404 reads as no longer stored. A delete a rule
   blocks (409 with `rules`) is refused, and a delete returns to the

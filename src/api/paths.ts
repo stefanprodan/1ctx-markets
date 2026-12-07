@@ -235,7 +235,7 @@ export const paths = {
         csv("symbols", symbols(MAX_SYMBOLS), str, true),
         query(
           "extended",
-          "`true` adds `extended`, the last pre- or post-market price, `extended_reason`, why it is null, and `opens`, the next regular start while closed once the source names it. Default: `false`.",
+          "`true` adds `extended`, the last pre-market, post-market or overnight price, `extended_reason`, why it is null, and `opens`, the next regular start while closed once the source names it. Default: `false`.",
           bool,
         ),
       ],
@@ -473,7 +473,7 @@ export const paths = {
       security: READ_AUTH,
       summary: "One instrument",
       description: lines(
-        "One instrument with its full quote: returns, market session and any pre- or post-market price.",
+        "One instrument with its full quote: returns, market session and any pre-market, post-market or overnight price.",
         "",
         "- A stored instrument whose read fails answers its stored row, a null `quote` and the `error`.",
         "- An ETF or mutual fund adds `top_holdings`: its ten largest holdings, asset split and sectors.",

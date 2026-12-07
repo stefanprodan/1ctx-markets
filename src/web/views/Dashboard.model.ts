@@ -17,6 +17,7 @@ import type {
 } from "../data/store.ts";
 import {
   change,
+  extendedWord,
   figure,
   price,
   priceParts,
@@ -554,6 +555,7 @@ export function tileColumns(n: number, most: number): number {
 
 export type ExtMove = {
   session: "pre" | "post";
+  word: string;
   change: Signed;
   title: string;
 };
@@ -585,7 +587,7 @@ export function extMove(
     at.toDateString() === new Date(now).toDateString()
       ? time
       : `${WEEKDAY.format(at)} ${time}`;
-  const word = x.session === "pre" ? "Pre-market" : "After hours";
+  const word = extendedWord(x.session);
   const value =
     row === null
       ? figure(x.price)
@@ -593,6 +595,7 @@ export function extMove(
   return {
     // Tradegate's closed hours hold the evening's last price
     session: x.session === "pre" ? "pre" : "post",
+    word,
     change: change(x),
     title: `${word} ${value} · ${when}`,
   };

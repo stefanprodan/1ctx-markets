@@ -10,7 +10,12 @@ import { EXTENDED, type ExtendedReason } from "../market/stale.ts";
 import { fromWallTime, localDate, wallTime } from "../market/zone.ts";
 import { DAY_MS, MINUTE_MS } from "../runtime/clock.ts";
 import { XETRA_MARKET, YAHOO } from "../sources/ids.ts";
-import { SourceError } from "../sources/source.ts";
+import {
+  DeadlinePassed,
+  Paused,
+  QueueClosed,
+  SourceError,
+} from "../sources/source.ts";
 import {
   CLOSES_AT,
   HELD_MS,
@@ -19,14 +24,21 @@ import {
   type TradegateQuote,
   ZONE,
 } from "../sources/tradegate/client.ts";
-import type { IntradayAnswer, Window } from "../sources/yahoo/client.ts";
+import {
+  type IntradayAnswer,
+  type OvernightQuote,
+  SPARK_MAX,
+  type Window,
+} from "../sources/yahoo/client.ts";
 import { checkAnswer } from "../sources/yahoo/history.ts";
 import {
   type ExtendedCache,
   type ExtendedHours,
   type ExtendedPoint,
   type ExtendedRead,
+  type Flight,
   type Markets,
+  type Night,
   shared,
   type TradegateSession,
 } from "./markets.ts";
@@ -210,9 +222,23 @@ async function chartRead(
     points: extendedPoints(answer),
     hours: extendedHours(answer),
     days: answer.windows.regular,
+    night: nightOf(answer),
   };
   m.extended.set(instrument.id, read);
   return read;
+}
+
+// an overnight trade must follow every bar the chart holds since the close
+export function nightOf(answer: IntradayAnswer): Night | null {
+  if (answer.prePost !== true) return null;
+  const { pre, regular, post } = answer.windows;
+  let after = answer.time;
+  for (const r of answer.rows) {
+    if (r.close !== null && (inside(pre, r.at) || inside(post, r.at))) {
+      after = Math.max(after, r.at);
+    }
+  }
+  return { windows: [...pre, ...regular, ...post], price: answer.price, after };
 }
 
 // a quote's Xetra listing: undefined for any other, null without an ISIN
@@ -506,6 +532,123 @@ async function readAny(
   return readTradegate(m, i, isin, deadline);
 }
 
+// A Yahoo chart's read, held, outside every window it names: only then can
+// Yahoo's state be overnight. Any other read (another source, Tradegate,
+// crypto, no extended trading, the session open) is not the chart's.
+function nightFor(m: Markets, i: Instrument, read: ExtendedRead): Night | null {
+  const charted =
+    read.reason === EXTENDED.noPrice ||
+    (read.reason === null && read.extended.source === YAHOO);
+  if (!charted) return null;
+  const now = m.clock.now();
+  const chart = m.extended.get(i.id);
+  if (chart === undefined || now >= chart.until || chart.night === null) {
+    return null;
+  }
+  return inside(chart.night.windows, now) ? null : chart.night;
+}
+
+// One v7 call per batch, each listing in flight under its own key so an
+// overlapping call joins it; held a quote period whatever it answered, a
+// failure too, so a refusing Yahoo costs one attempt a period.
+function overnightQuotes(
+  m: Markets,
+  instruments: readonly Instrument[],
+  deadline: number,
+): Promise<(OvernightQuote | null)[]> {
+  const now = m.clock.now();
+  for (const [k, v] of m.overnight) if (v.until <= now) m.overnight.delete(k);
+  const asks: Promise<OvernightQuote | null>[] = [];
+  const fresh: { i: Instrument; k: number }[] = [];
+  for (const [k, i] of instruments.entries()) {
+    const cached = m.overnight.get(i.id);
+    const running = m.inflight.get(`overnight:${i.id}`);
+    if (cached !== undefined) asks[k] = Promise.resolve(cached.quote);
+    else if (running !== undefined) {
+      running.deadline = Math.max(running.deadline, deadline);
+      asks[k] = running.promise as Promise<OvernightQuote | null>;
+    } else fresh.push({ i, k });
+  }
+  const period = m.quoteEveryMs;
+  for (let n = 0; n < fresh.length; n += SPARK_MAX) {
+    const batch = fresh.slice(n, n + SPARK_MAX);
+    const flights: Flight[] = batch.map(() => ({
+      promise: Promise.resolve(),
+      deadline,
+    }));
+    const live = () => flights.some((f) => m.clock.now() < f.deadline);
+    const answer = Promise.resolve().then(() =>
+      m.yahoo.within(live).overnight(batch.map((b) => b.i.sourceSymbol)),
+    );
+    for (const [j, { i, k }] of batch.entries()) {
+      const key = `overnight:${i.id}`;
+      const flight = flights[j]!;
+      const hold = (at: number, quote: OvernightQuote | null) =>
+        m.overnight.set(i.id, {
+          until: (Math.floor(at / period) + 1) * period,
+          quote,
+        });
+      const ask = answer.then(
+        (a) => {
+          const quote = a.quotes.get(i.sourceSymbol.toUpperCase()) ?? null;
+          hold(a.fetchedAt, quote);
+          return quote;
+        },
+        (error: unknown) => {
+          // no request went out: the next call may ask
+          if (!unsent(error)) hold(m.clock.now(), null);
+          throw error;
+        },
+      );
+      const done = () => {
+        if (m.inflight.get(key) === flight) m.inflight.delete(key);
+      };
+      ask.then(done, done);
+      flight.promise = ask;
+      m.inflight.set(key, flight);
+      asks[k] = ask;
+    }
+  }
+  return Promise.all(asks.map((a) => a.catch(() => null)));
+}
+
+const unsent = (error: unknown) =>
+  error instanceof DeadlinePassed ||
+  error instanceof Paused ||
+  error instanceof QueueClosed;
+
+// Yahoo's state alone says overnight; a trade no newer than the chart's
+// bars leaves its read standing
+export function overnightRead(
+  read: ExtendedRead,
+  night: Night,
+  q: OvernightQuote | null,
+): ExtendedRead {
+  if (
+    q === null ||
+    q.state !== "OVERNIGHT" ||
+    q.price === null ||
+    q.time === null ||
+    q.time <= night.after
+  ) {
+    return read;
+  }
+  const change = q.price - night.price;
+  return {
+    extended: {
+      session: "overnight",
+      price: price(q.price),
+      change: round(change),
+      change_percent:
+        night.price === 0 ? null : round((change / night.price) * 100),
+      time: iso(q.time),
+      source: YAHOO,
+    },
+    reason: null,
+    opens: read.opens,
+  };
+}
+
 const late = (m: Markets, i: Instrument, whileOpen: boolean) => {
   const isin = whileOpen ? undefined : tradegateIsin(m, i);
   if (isin === undefined) return unread(m, i, EXTENDED.timeout);
@@ -534,7 +677,28 @@ export async function readExtended(
         return [i.id, done === EXPIRED ? late(m, i, whileOpen) : done];
       }),
     );
-    return new Map(reads as [string, ExtendedRead][]);
+    const out = new Map(reads as [string, ExtendedRead][]);
+    // a chart's points have no overnight bars to show
+    if (whileOpen) return out;
+    const nights = instruments.flatMap((i) => {
+      const night = nightFor(m, i, out.get(i.id)!);
+      return night === null ? [] : [{ i, night }];
+    });
+    if (nights.length === 0) return out;
+    // late, the charts' reads stand
+    const quotes = await Promise.race([
+      overnightQuotes(
+        m,
+        nights.map((n) => n.i),
+        deadline,
+      ),
+      expired,
+    ]);
+    if (quotes === EXPIRED) return out;
+    for (const [k, { i, night }] of nights.entries()) {
+      out.set(i.id, overnightRead(out.get(i.id)!, night, quotes[k]!));
+    }
+    return out;
   } finally {
     cancel();
   }

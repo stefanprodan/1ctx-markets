@@ -150,10 +150,10 @@ export type View = "cards" | "table";
 
 export type Gap = { distance_pct: number | null; crossed_today?: boolean };
 
-// pre or post trading while the regular session is closed; a Xetra
+// pre, post or overnight trading while the regular session is closed; a Xetra
 // listing's is Tradegate's, all day, regular while Xetra trades
 export type Extended = {
-  session: "pre" | "post" | "regular" | "closed";
+  session: "pre" | "post" | "overnight" | "regular" | "closed";
   price: number | null;
   change: number | null;
   change_percent: number | null;
