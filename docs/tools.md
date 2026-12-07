@@ -219,6 +219,20 @@ area's own tools are in its doc.
   (`m.extended`), so the thin market is never fresher than the regular
   one. Never stored: signals, bars, movers, screen, history and alerts
   read the regular session only. Each `extended` names its `source`.
+- **`extended` `session` `overnight` is Yahoo's v7 quote**
+  (`overnightRead()`), since no chart holds overnight bars
+  (`docs/yahoo.md`). Asked only for a closed Yahoo listing with pre and
+  post trading whose held chart read shows now outside every pre,
+  regular and post window: one v7 call for every such listing in the
+  call, in batches of `SPARK_MAX`, held per listing for one quote period
+  whatever it answered (`m.overnight`), a failure too, so a refusing
+  Yahoo costs one attempt a period; a call no request left (deadline,
+  back-off, shutdown) is not held. It
+  answers only while `marketState` is `OVERNIGHT` and the trade is
+  after the chart's last regular trade and extended bar, with `change`
+  from the chart's regular price; otherwise, or when the call fails or
+  misses the deadline, the chart's read stands. No hours or market are
+  fixed: Yahoo's state decides. Never asked for history's points.
 - **A Xetra listing's `extended` is Tradegate's** (`docs/tradegate.md`)
   once it has an ISIN: the live price with `bid`, `ask`, `day_high`,
   `day_low`, `volume` and `tradegate_close`, all day and in Xetra's

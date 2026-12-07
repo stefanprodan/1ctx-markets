@@ -17,7 +17,12 @@ import { type Hooks, NO_HOOKS } from "../sources/finnhub/store.ts";
 import type { Fred } from "../sources/fred/client.ts";
 import type { Massive } from "../sources/massive/client.ts";
 import type { Tradegate, TradegateQuote } from "../sources/tradegate/client.ts";
-import type { OptionChain, Window, Yahoo } from "../sources/yahoo/client.ts";
+import type {
+  OptionChain,
+  OvernightQuote,
+  Window,
+  Yahoo,
+} from "../sources/yahoo/client.ts";
 import { type FastQuotes, fastQuotes } from "../sources/yahoo/fast.ts";
 import type { Db } from "../storage/db/index.ts";
 import type { Writer } from "../storage/writer.ts";
@@ -25,7 +30,7 @@ import type { Writer } from "../storage/writer.ts";
 // under the 20 s an MCP client such as 1ctx waits for a tool by default
 export const CALL_MS = 15_000;
 
-type Flight = { promise: Promise<unknown>; deadline: number };
+export type Flight = { promise: Promise<unknown>; deadline: number };
 
 export type Markets = {
   db: Db;
@@ -55,6 +60,7 @@ export type Markets = {
   // fetches in flight, shared by every call naming the same instrument
   inflight: Map<string, Flight>;
   extended: ExtendedCache;
+  overnight: OvernightCache;
   options: OptionsCache;
   positioning: PositioningCache;
   tradegateQuotes: TradegateCache;
@@ -116,6 +122,7 @@ export function markets(options: {
     log: options.log,
     inflight: new Map(),
     extended: new Map(),
+    overnight: new Map(),
     options: new Map(),
     positioning: new Map(),
     tradegateQuotes: new Map(),
@@ -133,7 +140,10 @@ type ExtendedPrice = {
 
 // Tradegate's adds its quote, the day's range and shares, and its own close
 export type Extended =
-  | (ExtendedPrice & { session: "pre" | "post"; source: "yahoo" })
+  | (ExtendedPrice & {
+      session: "pre" | "post" | "overnight";
+      source: "yahoo";
+    })
   | (ExtendedPrice & {
       session: TradegateSession;
       bid: number | null;
@@ -170,7 +180,24 @@ export type ExtendedCache = Map<
     hours: ExtendedHours[];
     // the regular windows the chart names, for Tradegate's sessions
     days: Window[];
+    // null for a listing without extended trading
+    night: Night | null;
   }
+>;
+
+// what an overnight trade is weighed against: the chart's windows, its
+// regular price, and the newest of its last regular trade and post bar
+export type Night = {
+  windows: Window[];
+  price: number;
+  after: number;
+};
+
+// by instrument id, for the quote period it was fetched in; null: the
+// answer held no overnight read for the listing
+export type OvernightCache = Map<
+  string,
+  { until: number; quote: OvernightQuote | null }
 >;
 
 // by ISIN, for HELD_MS from its fetch

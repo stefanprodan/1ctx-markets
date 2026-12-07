@@ -625,9 +625,7 @@ function Ext({ move }: { move: ExtMove | null }) {
   return (
     <span class="small dash-ext" title={move.title}>
       {move.session === "pre" ? <Sun /> : <Moon />}
-      <span class="dash-ext-word">
-        {move.session === "pre" ? "Pre-market" : "After hours"}
-      </span>
+      <span class="dash-ext-word">{move.word}</span>
       <Change s={move.change} />
     </span>
   );

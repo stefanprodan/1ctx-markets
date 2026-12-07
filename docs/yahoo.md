@@ -20,8 +20,10 @@ schedule), `valuation.ts` (an ADR's quote summary),
 | quote chart | `/v8/finance/chart/<symbol>?range=1d&interval=5m` | one spark entry, for a symbol spark failed on alone |
 | `search` | `/v1/finance/search?q&quotesCount=10&newsCount=0&listsCount=0` | listings for a bare symbol or a name |
 
-- **Never `/v7/finance/quote` or `/v8/finance/spark`.** v7 quote
-  answers 401 without a cookie and crumb; v8 spark has no trade time
+- **`/v7/finance/quote` only for overnight trades, never
+  `/v8/finance/spark`.** v7 quote answers 401 without a cookie and
+  crumb, so it is read on the quote summary's session (below); v8
+  spark has no trade time
   and no session. Each v7 spark entry is a full chart meta. Every
   chart and spark answer carries the session
   (`exchangeTimezoneName`, `currentTradingPeriod.regular`), which is
@@ -68,13 +70,19 @@ schedule), `valuation.ts` (an ADR's quote summary),
 
 ## The quote summary
 
-- **Two more calls, behind a session**, read three ways (`summary()`,
+- **Three more calls, behind a session**, read four ways (`sessioned()`,
   one task for all): `valuation()` asks
   `query2.finance.yahoo.com/v10/finance/quoteSummary/<symbol>?modules=defaultKeyStatistics,price&crumb=<crumb>`,
   `topHoldings()` the same with `modules=topHoldings,price`, and
   `options()` `query2.finance.yahoo.com/v7/finance/options/<symbol>?date=<epoch>&crumb=<crumb>`
   (below), each with the session's cookie. Without them Yahoo answers 401
   `Unauthorized` ("Invalid Crumb"); the six calls above need neither.
+  `overnight()` asks
+  `query1.finance.yahoo.com/v7/finance/quote?symbols=<list>&overnightPrice=true&crumb=<crumb>`,
+  up to `SPARK_MAX` symbols, on the same session, retry and failure
+  as a value (`sessioned()`), with no symbol check: an item is matched
+  by its symbol, upper-cased, and a malformed or missing one is no
+  overnight read for it.
 - **The session is a cookie and a crumb, held in memory only**
   (`newSession()`): `https://fc.yahoo.com/` sets the cookie whatever
   its status (often 404), and `/v1/test/getcrumb` on query1, sent that
@@ -89,8 +97,9 @@ schedule), `valuation.ts` (an ADR's quote summary),
   back-off another call set (`ready()`), which it meets as `Paused`.
 - **A failed quote summary never backs the queue off**: the task hands
   its failure back as a value, so the queue prices share sees none, and
-  the instrument waits `RETRY_MS` on its own failed run. Prices never
-  use the session and never wait on it.
+  the instrument waits `RETRY_MS` on its own failed run. Regular
+  prices never use the session and never wait on it; only quote's
+  overnight read does, and its failure leaves the chart's read.
 - **Read: `defaultKeyStatistics` `trailingEps`, `forwardEps` and
   `pegRatio`, and `price` `currency` and `symbol`.** Each figure is
   `{raw, fmt}`, `{}` or missing; anything but a finite `raw` is null,
@@ -460,6 +469,12 @@ Phrases from Yahoo (`docs/sources.md`, Refusals):
   one call a night on a trading day, at most hourly over a weekend or
   holiday. Only quote's `extended` reads it, inside the call
   (`docs/tools.md`); no job polls the extended windows.
+- **US overnight trades (20:00 to 04:00 New York) are in no chart or
+  spark**: no bars, and `tradingPeriods` names pre, regular and post
+  only; the chart meta's `fulldayPrice` has no time or session and is
+  never read. Only the v7 quote answers them, while `marketState` is
+  `OVERNIGHT`, as `overnightMarketPrice` and `overnightMarketTime`
+  (epoch seconds); `preMarket*` and `postMarket*` are absent then.
 - **A Xetra listing with an ISIN reads its chart for its regular
   windows only**: Xetra's day and next open while it is closed, which
   split Tradegate's hours into sessions (`docs/tradegate.md`); its

@@ -2129,6 +2129,18 @@ describe("the instrument model", () => {
       }),
     )!;
     expect(pre.word).toBe("Pre-market");
+    const night = afterHours(
+      detail({
+        extended: {
+          session: "overnight",
+          price: 221,
+          change: 3.76,
+          change_percent: 1.73,
+          time: "2026-10-29T07:00:00Z",
+        },
+      }),
+    )!;
+    expect(night.word).toBe("Overnight");
     expect(afterHours(detail({ extended: null }))).toBeNull();
   });
 
@@ -5675,6 +5687,10 @@ describe("Home's pre- and post-market moves", () => {
     )!;
     expect(post.change).toEqual({ text: "0.00%", dir: 0 });
     expect(post.title).toStartWith("After hours ");
+    const night = extMove({ ...PRE, session: "overnight" }, row, NOW)!;
+    expect(night.session).toBe("post");
+    expect(night.word).toBe("Overnight");
+    expect(night.title).toStartWith("Overnight ");
     expect(extMove(undefined, row, NOW)).toBeNull();
     expect(extMove({ ...PRE, price: null }, row, NOW)).toBeNull();
     expect(extMove({ ...PRE, change_percent: null }, row, NOW)).toBeNull();

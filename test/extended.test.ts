@@ -23,6 +23,7 @@ import {
   latestExtended,
   nextOpen,
   preStarts,
+  readExtended,
   readExtendedPoints,
 } from "../src/operations/extended.ts";
 import { CALL_MS, type Markets, markets } from "../src/operations/markets.ts";
@@ -34,6 +35,7 @@ import { recomputeSignals, refreshLive } from "../src/signals/store.ts";
 import {
   INTRADAY_RANGE,
   parseIntraday,
+  parseOvernight,
   parseSpark,
   yahoo,
 } from "../src/sources/yahoo/client.ts";
@@ -47,11 +49,13 @@ import { answerSchema, validate } from "./helpers/schema.ts";
 import { gate } from "./helpers/sources.ts";
 import { bar, FINAL, instrument, listing, world } from "./helpers/world.ts";
 import {
+  CRUMB,
   chartSymbol,
   clone,
   fakeFetch,
   type Recorded,
   recorded,
+  yahooSession,
 } from "./helpers/yahoo.ts";
 
 // recorded in the US post window, about 80 minutes after the close
@@ -1038,5 +1042,433 @@ describe("a live row's kind in answers", () => {
       now,
     );
     expect((await kinds())["US:HOOD"]![0]).toBe("live");
+  });
+});
+
+// recorded on the first US overnight session: Sunday night in New York,
+// two reads with the market overnight and one in the pre window after them
+const NIGHT_0230 = "night-0230";
+const NIGHT_0700 = "night-0700";
+const NIGHT_PRE = "night-pre-1000";
+const NIGHT_LISTINGS = [
+  { id: "US:HOOD", symbol: "HOOD", exchange: "NMS" },
+  { id: "US:AAPL", symbol: "AAPL", exchange: "NMS" },
+  { id: "US:KO", symbol: "KO", exchange: "NYQ" },
+];
+const NIGHT_IDS = NIGHT_LISTINGS.map((l) => l.id);
+const quoted = (url: URL) => url.pathname === "/v7/finance/quote";
+
+async function nightSetup(start: string) {
+  const at = { window: start };
+  const edits: {
+    chart?: (symbol: string, fx: Recorded) => Recorded;
+    quote?: (fx: Recorded) => Recorded;
+  } = {};
+  const fail = {
+    quote: 0,
+    status: 500,
+    hold: null as null | (() => Promise<undefined>),
+  };
+  const yahooAuth = yahooSession();
+  const f = fakeFetch(async (url, headers) => {
+    const symbol = chartSymbol(url);
+    if (symbol !== null && intraday(url)) {
+      const fx = await recorded(
+        `chart-${symbol.toLowerCase()}-2d-1m-prepost-${at.window}`,
+      );
+      return edits.chart?.(symbol, fx) ?? fx;
+    }
+    if (quoted(url)) {
+      if (fail.hold !== null) return fail.hold();
+      if (fail.quote > 0) {
+        fail.quote--;
+        return fail.status === 401
+          ? recorded("quotesummary-no-crumb")
+          : { recordedAt: "", status: fail.status, headers: {}, body: "{}" };
+      }
+      const fx = await recorded(`quote-v7-overnight-${at.window}`);
+      return edits.quote?.(fx) ?? fx;
+    }
+    return yahooAuth.answer(url, headers);
+  });
+  const first = await recorded(`quote-v7-overnight-${start}`);
+  const clock = fakeClock(Date.parse(first.recordedAt));
+  const { db } = open(":memory:", clock);
+  for (const l of NIGHT_LISTINGS) {
+    upsertInstrument(
+      db,
+      {
+        market: "US",
+        symbol: l.symbol,
+        source: "yahoo",
+        sourceSymbol: l.symbol,
+        exchange: l.exchange,
+        name: l.symbol,
+        type: "EQUITY",
+        currency: "USD",
+        unit: "per_share",
+        zone: "America/New_York",
+      },
+      clock.now(),
+    );
+    // read and stored, so a quote fetches nothing inline
+    db.query(
+      `insert into bars (instrument, interval, date, open, high, low, close,
+         volume, final, fetched_at) values (?, '1d', '2026-12-04', 90, 90, 90, 90, 1000, 1, ?)`,
+    ).run(`US:${l.symbol}`, clock.now());
+  }
+  markRead(db, NIGHT_IDS, clock.now());
+  const m: Markets = markets({
+    db,
+    clock,
+    writer: writer(db),
+    yahoo: yahoo({ clock, fetch: f.fetch }),
+    fred: null,
+    log: silent,
+  });
+  const instruments = NIGHT_IDS.map((id) => readInstrument(db, id)!);
+  const read = async (whileOpen = false) =>
+    Object.fromEntries(
+      await readExtended(m, instruments, clock.now() + CALL_MS, whileOpen),
+    );
+  const charted = () => f.urls.filter(intraday);
+  const asked = () => f.urls.filter(quoted);
+  // the chart's own read at the recording's time, before any overnight
+  const chartOnly = async (symbol: string, window = at.window) => {
+    const fx = await recorded(
+      `chart-${symbol.toLowerCase()}-2d-1m-prepost-${window}`,
+    );
+    const answer = parseIntraday(fx.body, clock.now());
+    return latestExtended(answer, clock.now());
+  };
+  return {
+    at,
+    edits,
+    fail,
+    clock,
+    db,
+    m,
+    read,
+    charted,
+    asked,
+    chartOnly,
+    session: yahooAuth,
+  };
+}
+
+// Yahoo's overnight price and time, against the chart's regular price
+const overnight = (price: number, regular: number, seconds: number) => ({
+  session: "overnight" as const,
+  price,
+  change: round(price - regular),
+  change_percent: round(((price - regular) / regular) * 100),
+  time: iso(seconds * 1000),
+  source: "yahoo" as const,
+});
+const AT_0230 = {
+  "US:HOOD": overnight(68.48, 69.06, 1796610816),
+  "US:AAPL": overnight(345.51, 345.87, 1796610790),
+  "US:KO": overnight(95.77, 95.72, 1796610513),
+};
+const AT_0700 = {
+  "US:HOOD": overnight(69.36, 69.06, 1796626834),
+  "US:AAPL": overnight(345.18, 345.87, 1796626870),
+  "US:KO": overnight(95.89, 95.72, 1796626219),
+};
+
+const quoteItems = (fx: Recorded): any[] => fx.body.quoteResponse.result;
+
+describe("quote extended overnight", () => {
+  test("answers Yahoo's overnight trade while the chart holds no window", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    const reads = await t.read();
+    for (const [id, expected] of Object.entries(AT_0230)) {
+      expect(reads[id]!.extended).toEqual(expected);
+      expect(reads[id]!.reason).toBeNull();
+      // the next open as the chart named it
+      expect(reads[id]!.opens).toBe((await t.chartOnly(id.slice(3))).opens);
+    }
+    // one v7 call for every listing, on the session
+    expect(t.asked()).toHaveLength(1);
+    const url = t.asked()[0]!;
+    expect(url.hostname).toBe("query1.finance.yahoo.com");
+    expect(url.searchParams.get("symbols")!.split(",").sort()).toEqual([
+      "AAPL",
+      "HOOD",
+      "KO",
+    ]);
+    // as recorded: the list's commas written as they are
+    expect(url.search).toStartWith(
+      `?symbols=${NIGHT_LISTINGS.map((l) => l.symbol).join(",")}&overnightPrice=true&crumb=`,
+    );
+    expect(url.searchParams.get("crumb")).toStartWith(CRUMB);
+    // the chart's read is held as it was
+    expect(t.m.extended.get("US:HOOD")!.read).toEqual(
+      await t.chartOnly("HOOD"),
+    );
+  });
+
+  test("the quotes route answers it as its spec says", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    const res = await api(t.m)(
+      new Request(
+        `http://markets.test/api/v1/quotes?symbols=${NIGHT_IDS.join(",")}&extended=true`,
+      ),
+    );
+    expect(res.status).toBe(200);
+    const body: any = await res.json();
+    expect(
+      validate(body, answerSchema(spec, "GET", "/quotes", 200)!, spec),
+    ).toEqual([]);
+    for (const [id, expected] of Object.entries(AT_0230)) {
+      expect(byId(body.quotes, id).extended).toEqual(expected);
+    }
+  });
+
+  test("moves with Yahoo's price while the chart read is held", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    await t.read();
+    await t.read();
+    await Promise.all([t.read(), t.read()]);
+    // one v7 call in a quote period, however many quotes
+    expect(t.asked()).toHaveLength(1);
+    t.at.window = NIGHT_0700;
+    await t.clock.advance(t.m.quoteEveryMs);
+    const later = await t.read();
+    // the charts are held, the overnight quote is asked again
+    expect(t.charted()).toHaveLength(3);
+    expect(t.asked()).toHaveLength(2);
+    for (const [id, expected] of Object.entries(AT_0700)) {
+      expect(later[id]!.extended).toEqual(expected);
+      expect(later[id]!.extended).not.toEqual(
+        AT_0230[id as keyof typeof AT_0230],
+      );
+    }
+  });
+
+  test("a call overlapping one in flight joins it", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    // the charts first, so both calls reach the v7 quote together
+    await t.read(true);
+    const hood = readInstrument(t.db, "US:HOOD")!;
+    const [all, one] = await Promise.all([
+      t.read(),
+      readExtended(t.m, [hood], t.clock.now() + CALL_MS),
+    ]);
+    expect(t.asked()).toHaveLength(1);
+    expect(all["US:HOOD"]!.extended).toEqual(AT_0230["US:HOOD"]);
+    expect(one.get("US:HOOD")!.extended).toEqual(AT_0230["US:HOOD"]);
+  });
+
+  test("is not asked without extended or for crypto", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    const res = await api(t.m)(
+      new Request(
+        `http://markets.test/api/v1/quotes?symbols=${NIGHT_IDS.join(",")}`,
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(t.asked()).toHaveLength(0);
+    expect(t.session.issued()).toBe(0);
+    upsertInstrument(
+      t.db,
+      {
+        market: "CRYPTO",
+        symbol: "BTC-USD",
+        source: "yahoo",
+        sourceSymbol: "BTC-USD",
+        exchange: "CCC",
+        name: "BTC-USD",
+        type: "CRYPTOCURRENCY",
+        currency: "USD",
+        unit: "per_unit",
+        zone: "UTC",
+      },
+      t.clock.now(),
+    );
+    const btc = readInstrument(t.db, "CRYPTO:BTC-USD")!;
+    const reads = await readExtended(t.m, [btc], t.clock.now() + CALL_MS);
+    expect(reads.get(btc.id)!.reason).toBe(EXTENDED.none);
+    expect(t.asked()).toHaveLength(0);
+  });
+
+  test("answers the later recording's overnight trade", async () => {
+    const t = await nightSetup(NIGHT_0700);
+    const reads = await t.read();
+    for (const [id, expected] of Object.entries(AT_0700)) {
+      expect(reads[id]!.extended).toEqual(expected);
+      // the chart names the day's open by now
+      expect(reads[id]!.opens).toBe("2026-12-07T14:30:00Z");
+    }
+  });
+
+  test("in the pre window answers the chart's pre bar and asks no v7 quote", async () => {
+    const t = await nightSetup(NIGHT_PRE);
+    const reads = await t.read();
+    for (const l of NIGHT_LISTINGS) {
+      const chart = await t.chartOnly(l.symbol);
+      expect(chart.extended?.session).toBe("pre");
+      expect(reads[l.id]).toEqual(chart);
+    }
+    expect(t.asked()).toHaveLength(0);
+    expect(t.session.issued()).toBe(0);
+  });
+
+  test.each([
+    [
+      "a state other than overnight",
+      (q: any) => {
+        q.marketState = "CLOSED";
+      },
+    ],
+    [
+      "a trade no newer than the last post bar",
+      (q: any) => {
+        q.overnightMarketTime = 1796432399;
+      },
+    ],
+    [
+      "no overnight price",
+      (q: any) => {
+        delete q.overnightMarketPrice;
+      },
+    ],
+  ])("keeps the chart's read on %s", async (_, edit) => {
+    const t = await nightSetup(NIGHT_0230);
+    t.edits.quote = (fx) => {
+      const out = clone(fx);
+      for (const q of quoteItems(out)) if (q.symbol === "HOOD") edit(q);
+      return out;
+    };
+    const reads = await t.read();
+    expect(reads["US:HOOD"]).toEqual(await t.chartOnly("HOOD"));
+    expect(reads["US:HOOD"]!.extended?.session).toBe("post");
+    expect(reads["US:AAPL"]!.extended).toEqual(AT_0230["US:AAPL"]);
+  });
+
+  test("a listing missing or malformed in the answer keeps the chart's read", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    t.edits.quote = (fx) => {
+      const out = clone(fx);
+      const items = quoteItems(out).filter((q) => q.symbol !== "KO");
+      out.body.quoteResponse.result = items.map((q) =>
+        q.symbol === "HOOD" ? "not a quote" : q,
+      );
+      return out;
+    };
+    const reads = await t.read();
+    expect(reads["US:HOOD"]).toEqual(await t.chartOnly("HOOD"));
+    expect(reads["US:KO"]).toEqual(await t.chartOnly("KO"));
+    expect(reads["US:AAPL"]!.extended).toEqual(AT_0230["US:AAPL"]);
+    // held for the period whatever it answered
+    await t.read();
+    expect(t.asked()).toHaveLength(1);
+  });
+
+  test.each([
+    ["fails", 500, 2, 1],
+    ["is refused twice", 401, 4, 2],
+  ])(
+    "a v7 call that %s keeps the charts' reads and is held for its period",
+    async (_, status, failures, calls) => {
+      const t = await nightSetup(NIGHT_0230);
+      t.fail.quote = failures;
+      t.fail.status = status;
+      const reads = await t.read();
+      for (const l of NIGHT_LISTINGS) {
+        expect(reads[l.id]).toEqual(await t.chartOnly(l.symbol));
+        expect(reads[l.id]!.extended).not.toBeNull();
+      }
+      // one attempt a period, however many quotes
+      const again = await t.read();
+      expect(again["US:HOOD"]).toEqual(reads["US:HOOD"]!);
+      expect(t.asked()).toHaveLength(calls);
+      t.fail.quote = 0;
+      await t.clock.advance(t.m.quoteEveryMs);
+      const next = await t.read();
+      expect(next["US:HOOD"]!.extended).toEqual(AT_0230["US:HOOD"]);
+      expect(t.asked()).toHaveLength(calls + 1);
+    },
+  );
+
+  test("an error body is a failed call, an unauthorized one a refused session", () => {
+    const body = (code: string) => ({
+      finance: { result: null, error: { code, description: "" } },
+    });
+    expect(() => parseOvernight(body("Unauthorized"), 0)).toThrow(
+      "unauthorized",
+    );
+    expect(() => parseOvernight(body("Internal"), 0)).toThrow("quote error");
+  });
+
+  test("a refused session is asked again once", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    t.fail.quote = 1;
+    t.fail.status = 401;
+    const reads = await t.read();
+    for (const [id, expected] of Object.entries(AT_0230)) {
+      expect(reads[id]!.extended).toEqual(expected);
+    }
+    expect(t.asked()).toHaveLength(2);
+    expect(t.session.issued()).toBe(2);
+  });
+
+  test("a v7 call past the deadline keeps the charts' reads", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    const held = gate();
+    t.fail.hold = () => held.hold();
+    const page = t.read();
+    await held.arrived;
+    await t.clock.advance(CALL_MS);
+    const reads = await page;
+    for (const l of NIGHT_LISTINGS) {
+      expect(reads[l.id]).toEqual(await t.chartOnly(l.symbol));
+    }
+    held.release();
+  });
+
+  test("is not asked for a chart's points, a listing without extended trading, or in the regular session", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    await t.read(true);
+    expect(t.asked()).toHaveLength(0);
+    const flat = await nightSetup(NIGHT_0230);
+    flat.edits.chart = (_, fx) => {
+      const out = clone(fx);
+      out.body.chart.result[0].meta.hasPrePostMarketData = false;
+      return out;
+    };
+    const reads = await flat.read();
+    expect(reads["US:HOOD"]!.extended).toBeNull();
+    expect(reads["US:HOOD"]!.reason).toBe(EXTENDED.none);
+    expect(flat.asked()).toHaveLength(0);
+    const open = await nightSetup(NIGHT_0230);
+    const now = open.clock.now();
+    recordSession(
+      open.db,
+      "US",
+      session("America/New_York", now - 60_000, now + 60_000),
+      now,
+    );
+    expect((await open.read())["US:HOOD"]!.reason).toBe(EXTENDED.open);
+    expect(open.asked()).toHaveLength(0);
+  });
+
+  test("writes nothing and leaves the held chart read as it was", async () => {
+    const t = await nightSetup(NIGHT_0230);
+    const tables = () =>
+      ["quotes", "bars", "signals", "intraday"].map((table) =>
+        t.db.query(`select * from ${table}`).all(),
+      );
+    const before = tables();
+    await t.read();
+    expect(tables()).toEqual(before);
+    const hood = readInstrument(t.db, "US:HOOD")!;
+    const points = await readExtendedPoints(t.m, hood, t.clock.now() + CALL_MS);
+    // the chart's points as held, and no v7 call for them
+    expect(points.points).toEqual(t.m.extended.get("US:HOOD")!.points);
+    expect(t.m.extended.get("US:HOOD")!.read).toEqual(
+      await t.chartOnly("HOOD"),
+    );
+    expect(t.asked()).toHaveLength(1);
   });
 });

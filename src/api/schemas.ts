@@ -90,8 +90,8 @@ const EXTENDED_NULL = "Why `extended` is null; null when it holds a price.";
 const extendedPrice = object(
   {
     session: note(
-      values(["pre", "post", "regular", "closed"]),
-      "`pre` or `post`; Tradegate's also `regular` while Xetra trades and `closed` outside 07:30 to 22:00 Berlin or on a day Xetra does not trade, with its last values.",
+      values(["pre", "post", "overnight", "regular", "closed"]),
+      "`pre`, `post` or `overnight` (a US share's 20:00 to 04:00 New York trading); Tradegate's also `regular` while Xetra trades and `closed` outside 07:30 to 22:00 Berlin or on a day Xetra does not trade, with its last values.",
     ),
     price: nnum,
     change: note(
@@ -101,7 +101,7 @@ const extendedPrice = object(
     change_percent: nnum,
     time: note(
       nstr,
-      "The bar's time, or when Tradegate's quote was fetched; while `closed`, its last close (22:00 Berlin).",
+      "The bar's or overnight trade's time, or when Tradegate's quote was fetched; while `closed`, its last close (22:00 Berlin).",
     ),
     source: note(
       str,

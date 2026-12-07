@@ -183,6 +183,19 @@ export type OptionChain = {
   fetchedAt: number;
 };
 
+// a listing's v7 quote, read only for its overnight trade; times in epoch ms
+export type OvernightQuote = {
+  state: string | null;
+  price: number | null;
+  time: number | null;
+};
+
+export type OvernightAnswer = {
+  // by the symbol upper-cased
+  quotes: Map<string, OvernightQuote>;
+  fetchedAt: number;
+};
+
 export type Listing = {
   sourceSymbol: string;
   exchange: string;
@@ -210,6 +223,9 @@ export type Yahoo = {
   topHoldings(symbol: string): Promise<TopHoldings>;
   // one expiry's chain, the nearest without one; expiry is a listed one
   options(symbol: string, expiry?: number): Promise<OptionChain>;
+  // 1 to SPARK_MAX listings' v7 quotes on the same session: overnight
+  // trades are in no chart or spark
+  overnight(symbols: readonly string[]): Promise<OvernightAnswer>;
   failFast(): Yahoo;
   within(live: () => boolean): Yahoo;
   backoff(): Backoff | null;
@@ -618,6 +634,38 @@ function summaryResult(body: unknown): Obj {
   return obj(top.result[0], "quote summary result");
 }
 
+const orNull = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+// each item read on its own: a malformed one is no overnight for it
+export function parseOvernight(
+  body: unknown,
+  fetchedAt: number,
+): OvernightAnswer {
+  const b = obj(body, "body");
+  const top = obj(
+    isObj(b.quoteResponse) ? b.quoteResponse : b.finance,
+    "quote",
+  );
+  if (top.error !== null && top.error !== undefined) {
+    const code = isObj(top.error) ? top.error.code : undefined;
+    if (code === "Unauthorized") throw new Unauthorized();
+    throw new SourceError("source error", "quote error");
+  }
+  if (!Array.isArray(top.result)) throw malformed("no quote result");
+  const quotes = new Map<string, OvernightQuote>();
+  for (const item of top.result) {
+    if (!isObj(item) || typeof item.symbol !== "string") continue;
+    const time = orNull(item.overnightMarketTime);
+    quotes.set(item.symbol.toUpperCase(), {
+      state: typeof item.marketState === "string" ? item.marketState : null,
+      price: orNull(item.overnightMarketPrice),
+      time: time === null ? null : time * 1000,
+    });
+  }
+  return { quotes, fetchedAt };
+}
+
 export function parseSummary(body: unknown, fetchedAt: number): Valuation {
   const result = summaryResult(body);
   const price = obj(result.price, "price");
@@ -990,13 +1038,16 @@ export function yahoo(options: YahooOptions): Yahoo {
   const optionsUrl = (symbol: string, expiry?: number) => (crumb: string) =>
     `${SUMMARY_HOST}/v7/finance/options/${encodeURIComponent(symbol)}?${new URLSearchParams({ ...(expiry === undefined ? {} : { date: String(expiry / 1000) }), crumb })}`;
 
+  const overnightUrl = (symbols: readonly string[]) => (crumb: string) =>
+    `${host}/v7/finance/quote?symbols=${symbols.map(encodeURIComponent).join(",")}&overnightPrice=true&crumb=${encodeURIComponent(crumb)}`;
+
   // A refused session is asked again once. One queued task whose failure
   // comes back as a value, so it never backs off the queue prices share.
-  const summary = <T extends { symbol: string }>(
-    symbol: string,
+  const sessioned = <T>(
     url: (crumb: string) => string,
     parse: (body: unknown, fetchedAt: number) => T,
     run: RunOptions,
+    check: (answer: T) => void = () => {},
   ) =>
     calls
       .run(async (): Promise<{ answer: T } | { error: unknown }> => {
@@ -1021,10 +1072,7 @@ export function yahoo(options: YahooOptions): Yahoo {
             if (!(error instanceof Unauthorized)) throw error;
             answer = await ask();
           }
-          // an answer naming another listing is not this one's
-          if (answer.symbol.toUpperCase() !== symbol.toUpperCase()) {
-            throw malformed("another symbol");
-          }
+          check(answer);
           return { answer };
         } catch (error) {
           return { error };
@@ -1034,6 +1082,19 @@ export function yahoo(options: YahooOptions): Yahoo {
         if ("error" in r) throw r.error;
         return r.answer;
       });
+
+  // an answer naming another listing is not this one's
+  const summary = <T extends { symbol: string }>(
+    symbol: string,
+    url: (crumb: string) => string,
+    parse: (body: unknown, fetchedAt: number) => T,
+    run: RunOptions,
+  ) =>
+    sessioned(url, parse, run, (answer) => {
+      if (answer.symbol.toUpperCase() !== symbol.toUpperCase()) {
+        throw malformed("another symbol");
+      }
+    });
 
   // parsed inside the queued task, so a body that is not JSON backs the
   // queue off
@@ -1300,6 +1361,12 @@ export function yahoo(options: YahooOptions): Yahoo {
           throw malformed("another expiry");
         }
         return answer;
+      },
+      async overnight(symbols) {
+        if (symbols.length === 0 || symbols.length > SPARK_MAX) {
+          throw new Error(`an overnight call takes 1 to ${SPARK_MAX} symbols`);
+        }
+        return sessioned(overnightUrl(symbols), parseOvernight, run);
       },
       failFast: () => client({ failFast: true }),
       within: (live) => client({ failFast: true, live }),

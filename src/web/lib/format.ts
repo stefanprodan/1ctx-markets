@@ -21,6 +21,12 @@ export function figure(v: number | null): string {
   });
 }
 
+// a price outside the regular session, named for the session it traded in
+export function extendedWord(session: string): string {
+  if (session === "pre") return "Pre-market";
+  return session === "overnight" ? "Overnight" : "After hours";
+}
+
 export function volumeText(v: number | null): string {
   if (v === null) return "—";
   if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;

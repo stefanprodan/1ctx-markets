@@ -171,7 +171,7 @@ MCP tools copied onto paths.
   list gives it, `tracked_by` included), `credit`, `intraday` (whether
   its source gives 5-minute closes, as the dashboard says) and its quote
   as the quote tool gives it, `returns` and `session` included, with
-  `extended` asked so a page shows pre or post trading,
+  `extended` asked so a page shows pre, post or overnight trading,
   `extended_reason` saying why it is null, and `opens`, when a closed
   market opens next.
 - **An ETF or mutual fund adds `top_holdings`**, the research tool's
