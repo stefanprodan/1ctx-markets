@@ -13,7 +13,7 @@ import {
   type Tracking,
   trackedInstruments,
 } from "../../market/tracking.ts";
-import { MINUTE_MS } from "../../runtime/clock.ts";
+import { DAY_MS, MINUTE_MS } from "../../runtime/clock.ts";
 import { exclusive } from "../../runtime/lock.ts";
 import type { Log } from "../../runtime/log.ts";
 import type { Scheduler } from "../../runtime/scheduler.ts";
@@ -182,6 +182,26 @@ const hasRows = (db: Db, instrument: string): boolean =>
     )
     .get(instrument) !== null;
 
+// Yahoo answering without the module for a day since the last stored
+// list is taken as none, so the job goes back to asking once a day
+const DROPPED_MS = DAY_MS;
+
+const droppedSince = (db: Db, instrument: string): number | null =>
+  db
+    .query<{ at: number | null }, [string, string, string]>(
+      `select min(started_at) as at from sync_runs
+       where source = ?1 and job = ?2 and scope = ?3 and status = 'failed'
+         and error = 'malformed answer'
+         and started_at > coalesce((select max(started_at) from sync_runs
+           where source = ?1 and job = ?2 and scope = ?3 and status = 'ok'), 0)`,
+    )
+    .get(YAHOO, TOP_HOLDINGS_JOB, instrument)?.at ?? null;
+
+const droppedLong = (db: Db, instrument: string, now: number): boolean => {
+  const since = droppedSince(db, instrument);
+  return since !== null && now - since >= DROPPED_MS;
+};
+
 // one write replaces the three; none from Yahoo deletes them
 function store(db: Db, instrument: string, answer: TopHoldings): number {
   clear(db, instrument);
@@ -259,7 +279,8 @@ export async function refreshTopHoldings(
       const startedAt = ctx.clock.now();
       let outcome: { answer: TopHoldings } | { error: unknown };
       // a 404 says none outright; an answer without the module may be
-      // Yahoo dropping it, which must never wipe a stored list
+      // Yahoo dropping it for a while, so a stored list is wiped only
+      // once that has lasted a day
       let notFound = false;
       try {
         outcome = {
@@ -295,7 +316,8 @@ export async function refreshTopHoldings(
           !("error" in outcome) &&
           outcome.answer.fund === null &&
           !notFound &&
-          hasRows(db, instrument.id)
+          hasRows(db, instrument.id) &&
+          !droppedLong(db, instrument.id, now)
         ) {
           outcome = {
             error: new SourceError("malformed answer", "no top holdings"),
