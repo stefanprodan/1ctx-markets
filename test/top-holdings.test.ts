@@ -447,6 +447,40 @@ describe("the top holdings job", () => {
     });
   });
 
+  test("a fund Yahoo answers without the module for a day loses its rows, asked again the next day", async () => {
+    let dropped = false;
+    const t = setup(async (url) =>
+      dropped && summarySymbol(url) === "QQQ"
+        ? recorded("topholdings-tvbetetf-ro").then((fx) => {
+            const out = clone(fx);
+            out.body.quoteSummary.result[0].price.symbol = "QQQ";
+            return out;
+          })
+        : undefined,
+    );
+    await t.jobs.tick();
+    await t.clock.advance(DAY_MS);
+    dropped = true;
+    const failed = [{ instrument: "US:QQQ", error: "malformed answer" }];
+    expect((await t.jobs.tick()).failed).toEqual(failed);
+    await t.clock.advance(DAY_MS - MINUTE_MS);
+    expect((await t.jobs.tick()).failed).toEqual(failed);
+    expect(readTopHoldings(t.db, "US:QQQ")?.holdings).toHaveLength(10);
+    await t.clock.advance(RETRY_MS + MINUTE_MS);
+    const pass = await t.jobs.tick();
+    expect(pass.asked).toEqual(["US:QQQ"]);
+    expect(pass.failed).toEqual([]);
+    expect(readTopHoldings(t.db, "US:QQQ")).toBeNull();
+    const qqq = readInstrumentOf(t.db, "US:QQQ");
+    expect(topHoldingsSummary(t.m, qqq, undefined)).toMatchObject({
+      message: NO_TOP_HOLDINGS,
+      stale: [],
+    });
+    expect((await t.jobs.tick()).asked).toEqual([]);
+    await t.clock.advance(DAY_MS);
+    expect((await t.jobs.tick()).asked).toContain("US:QQQ");
+  });
+
   test("a fund with rows stored keeps them when Yahoo answers an empty module", async () => {
     let empty = false;
     const t = setup(async (url) => {
