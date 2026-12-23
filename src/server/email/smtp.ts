@@ -42,8 +42,7 @@ export type Outgoing = {
 // reply: the server's own words, for the admin's test email alone, since
 // it can carry addresses
 export type SendResult =
-  | { ok: true }
-  | { ok: false; failure: Failure; reply: string | null };
+  { ok: true } | { ok: false; failure: Failure; reply: string | null };
 
 // what actually sends; a test passes a fake that records
 export type EmailSender = (

@@ -263,8 +263,7 @@ type Value = {
 };
 
 type Read =
-  | { ok: true; value: Value }
-  | { ok: false; reason?: string; benchmark?: true };
+  { ok: true; value: Value } | { ok: false; reason?: string; benchmark?: true };
 
 const NO_PRICE = "a FRED series has no price to measure a distance from";
 

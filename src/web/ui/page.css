@@ -235,11 +235,10 @@
   }
   @media (pointer: coarse) {
     :where(
-        .page-actions
-          .btn:not(.menu *):not(.drawer-wrap *):not(.ssearch-sheet *),
-        .page-actions
-          .btn-icon:not(.menu *):not(.drawer-wrap *):not(.ssearch-sheet *)
-      ) {
+      .page-actions .btn:not(.menu *):not(.drawer-wrap *):not(.ssearch-sheet *),
+      .page-actions
+        .btn-icon:not(.menu *):not(.drawer-wrap *):not(.ssearch-sheet *)
+    ) {
       min-width: 44px;
       height: 44px;
     }

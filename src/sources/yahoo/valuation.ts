@@ -117,8 +117,7 @@ function store(db: Db, instrument: Instrument, answer: Valuation): number {
 }
 
 export type ValuationResult =
-  | { status: "ok"; rows: number }
-  | { status: "failed"; error: unknown };
+  { status: "ok"; rows: number } | { status: "failed"; error: unknown };
 
 // a closing server or a read past its deadline says nothing about the
 // source, nor does a back-off met before asking, so none records a run

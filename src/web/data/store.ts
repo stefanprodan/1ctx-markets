@@ -374,9 +374,7 @@ export type Retried = {
 
 // a delete a rule holds names the rules; any other refusal is its sentence
 export type Removed =
-  | { ok: true }
-  | { ok: false; rules: number[] }
-  | { ok: false; error: string };
+  { ok: true } | { ok: false; rules: number[] } | { ok: false; error: string };
 
 // an agent's key as listed: never its token
 export type AgentKey = {

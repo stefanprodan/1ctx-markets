@@ -761,7 +761,7 @@ describe("an instrument's ISIN", () => {
       options.vnode = before;
     }
     const button = nodes.find((n) => n.type === MenuButton)!;
-    return render(<>{button.props.children(() => {})}</>);
+    return render(button.props.children(() => {}));
   };
   const base = {
     symbol: "VUAA",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, test } from "bun:test";
+import type { VNode } from "preact";
 import { render } from "preact-render-to-string";
 import { UI_PATHS } from "../src/server/http.ts";
 import { App } from "../src/web/app/App.tsx";
@@ -401,7 +402,9 @@ describe("Connect agents for an admin", () => {
     expect(ownKey(keys[1]!, OPERATOR.id)).toBe(false);
     expect(ownKey(keys[0]!, OPERATOR.id)).toBe(true);
     // a member's list is theirs alone, with no owner named
-    const mine = render(<>{keyColumns(keys, NOW, false)[0]!.cell(keys[1]!)}</>);
+    const mine = render(
+      keyColumns(keys, NOW, false)[0]!.cell(keys[1]!) as VNode,
+    );
     expect(mine).not.toContain("connect-key-owner");
   });
 });

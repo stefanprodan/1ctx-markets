@@ -67,9 +67,7 @@ export type WhenComparison = {
   right: number | WhenOperand;
 };
 export type WhenNode =
-  | WhenComparison
-  | { all: WhenNode[] }
-  | { any: WhenNode[] };
+  WhenComparison | { all: WhenNode[] } | { any: WhenNode[] };
 
 export class WhenError extends Error {
   constructor(message: string) {

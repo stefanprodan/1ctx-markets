@@ -47,11 +47,7 @@ type WeeklyKey = Exclude<keyof WeeklyRow, "date">;
 export const PRICE_LEVEL = "price";
 
 export type QuoteColumn =
-  | "price"
-  | "previousClose"
-  | "changePercent"
-  | "dayHigh"
-  | "dayLow";
+  "price" | "previousClose" | "changePercent" | "dayHigh" | "dayLow";
 
 export type FieldDef =
   | { from: "quote"; column: QuoteColumn; live: boolean; unit: string }
@@ -139,9 +135,7 @@ type InputComparison = {
   right: number | InputOperand;
 };
 export type InputNode =
-  | InputComparison
-  | { all: InputNode[] }
-  | { any: InputNode[] };
+  InputComparison | { all: InputNode[] } | { any: InputNode[] };
 export type InputCondition = {
   node: InputNode;
   afterEarnings: string | null;
