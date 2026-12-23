@@ -37,8 +37,7 @@ export type EdgarContext = {
 };
 
 export type Result =
-  | { status: "ok"; rows: number }
-  | { status: "failed"; error: unknown };
+  { status: "ok"; rows: number } | { status: "failed"; error: unknown };
 
 // a closing server or a read past its deadline says nothing about the
 // source, so no run is recorded for it

@@ -972,12 +972,7 @@ export function homeOf(h: Holding): EditWhat | null {
 }
 
 export type RowAction =
-  | "buy"
-  | "sell"
-  | "price"
-  | "edit"
-  | "purchases"
-  | "page";
+  "buy" | "sell" | "price" | "edit" | "purchases" | "page";
 
 // a row's ⋯: trade what trades, price what the owner prices, edit a
 // position, list a merged bond's purchases, and its page when it has one

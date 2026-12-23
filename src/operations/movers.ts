@@ -121,8 +121,7 @@ export function crossing(
 }
 
 type Relation =
-  | { ok: true; holds: boolean; shown: object }
-  | { ok: false; reason?: string };
+  { ok: true; holds: boolean; shown: object } | { ok: false; reason?: string };
 
 function relate(
   db: Db,

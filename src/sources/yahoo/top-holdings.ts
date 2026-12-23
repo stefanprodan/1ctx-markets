@@ -242,8 +242,7 @@ function store(db: Db, instrument: string, answer: TopHoldings): number {
 }
 
 export type TopHoldingsResult =
-  | { status: "ok"; rows: number }
-  | { status: "failed"; error: unknown };
+  { status: "ok"; rows: number } | { status: "failed"; error: unknown };
 
 // a closing server or a read past its deadline says nothing about the
 // source, nor does a back-off met before asking, so none records a run

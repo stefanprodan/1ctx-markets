@@ -22,13 +22,7 @@ import {
 import { TOP_STRIKES } from "../sources/yahoo/options.ts";
 
 type JsonType =
-  | "string"
-  | "number"
-  | "integer"
-  | "boolean"
-  | "object"
-  | "array"
-  | "null";
+  "string" | "number" | "integer" | "boolean" | "object" | "array" | "null";
 
 // the only keywords a schema here may use; description only annotates
 export type Schema = {
